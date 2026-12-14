@@ -72,7 +72,7 @@ function onYouTubeIframeAPIReady(){
         if(!data.history[0]||data.history[0].id!==t.id){data.history=uniq([...data.history.filter(x=>x.id!==t.id).reverse(),t]).reverse().slice(0,30);persist();render()}
       }
     },
-    onError:()=>{say('Vidéo illisible ici.');if(mixing)step(1)}
+    onError:()=>{say('Titre bloqué par ses ayants droit : passage au suivant.');step(1)}
   }});
 }
 function play(list,i,isMix){
@@ -89,7 +89,7 @@ function step(d){
   if(queue[pos+d]){pos+=d;load()}
 }
 async function find(q){
-  const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'20',q,key:data.key});
+  const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoSyndicated:'true',videoCategoryId:'10',maxResults:'20',q,key:data.key});
   const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+p),j=await r.json();
   if(!r.ok)throw new Error(j.error&&j.error.message||r.status);
   return j.items.map(v=>({id:v.id.videoId,title:decode(v.snippet.title),by:decode(v.snippet.channelTitle)}));
