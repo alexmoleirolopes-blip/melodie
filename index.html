@@ -39,7 +39,7 @@ nav button{flex:1;min-width:0;border-radius:0;padding:16px 2px;font-size:.85rem}
 <div class="row ctl"><button id="shuf" aria-label="Lecture aléatoire" aria-pressed="false">🔀</button><button id="prev" aria-label="Précédent">⏮</button><button id="next" class="ac" aria-label="Suivant">⏭</button><button id="rep" aria-label="Répéter le titre" aria-pressed="false">🔁</button><button id="fav" aria-label="Ajouter aux favoris">♡</button></div></div>
 <div id="msg" role="status"></div>
 <section id="pHome"><h1>Mélodie</h1><button id="mix">▶ Mon Mix</button><h2>Écoutés récemment</h2><ul id="recent"></ul></section>
-<section id="pSearch" hidden><form id="search" class="row"><input id="q" placeholder="Titre, artiste ou lien YouTube"><button class="ac">Chercher</button></form><ul id="found"></ul></section>
+<section id="pSearch" hidden><form id="search" class="row"><input id="q" placeholder="Titre, artiste ou lien YouTube"><button class="ac">Chercher</button></form><div class="row ctl" id="types"><button data-t="video" aria-pressed="true">Titres</button><button data-t="channel" aria-pressed="false">Artistes</button><button data-t="playlist" aria-pressed="false">Albums</button></div><button id="back" hidden>← Retour</button><ul id="found"></ul></section>
 <section id="pLib" hidden><div class="row"><select id="view" aria-label="Playlist affichée"></select><button id="newpl">+ Playlist</button></div>
 <div class="row" id="plform" hidden><input id="plname" placeholder="Nom de la playlist"><button id="plok" class="ac">Créer</button></div>
 <ul id="lib"></ul>
@@ -54,7 +54,7 @@ let data={key:'',lists:{Favoris:[]}};
 try{data=JSON.parse(localStorage.getItem('melodie'))||data}catch(e){}
 data.history=data.history||[];data.cache=data.cache||{};data.lists.Favoris=data.lists.Favoris||[];
 const persist=()=>{try{localStorage.setItem('melodie',JSON.stringify(data))}catch(e){say('Impossible d’enregistrer dans ce navigateur.')}};
-let results=[],view='Favoris',queue=[],pos=-1,player,ready=false,pending=null,shuffle=false,repeat=false,mixing=false,filling=false,gen=0;
+let results=[],previous=[],kind='video',view='Favoris',queue=[],pos=-1,player,ready=false,pending=null,shuffle=false,repeat=false,mixing=false,filling=false,gen=0;
 const say=t=>$('msg').textContent=t;
 const decode=s=>new DOMParser().parseFromString(s,'text/html').documentElement.textContent;
 const mixed=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -88,11 +88,27 @@ function step(d){
   if(d>0&&shuffle&&!mixing&&queue.length>1){let n;do n=Math.floor(Math.random()*queue.length);while(n===pos);pos=n;return load()}
   if(queue[pos+d]){pos+=d;load()}
 }
-async function find(q){
-  const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoSyndicated:'true',videoCategoryId:'10',maxResults:'20',q,key:data.key});
-  const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+p),j=await r.json();
+async function api(path,params){
+  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({part:'snippet',...params,key:data.key})),j=await r.json();
   if(!r.ok)throw new Error(j.error&&j.error.message||r.status);
-  return j.items.map(v=>({id:v.id.videoId,title:decode(v.snippet.title),by:decode(v.snippet.channelTitle)}));
+  return j.items||[];
+}
+const thumb=v=>{const t=v.snippet.thumbnails;return t&&(t.medium||t.default||{}).url};
+async function find(q,extra){
+  const items=await api('search',{type:'video',videoEmbeddable:'true',videoSyndicated:'true',videoCategoryId:'10',maxResults:'20',q,...extra});
+  return items.map(v=>({id:v.id.videoId,title:decode(v.snippet.title),by:decode(v.snippet.channelTitle)}));
+}
+async function findGroups(type,q){
+  const items=await api('search',{type,maxResults:'20',q:type==='playlist'?q+' album':q});
+  return items.map(v=>({kind:type,id:type==='channel'?v.id.channelId:v.id.playlistId,title:decode(v.snippet.title),by:type==='channel'?'Artiste':decode(v.snippet.channelTitle),thumb:thumb(v)}));
+}
+async function openGroup(g){
+  say('Chargement…');
+  try{
+    const tracks=g.kind==='channel'?await find('',{channelId:g.id,order:'viewCount'}):
+      (await api('playlistItems',{playlistId:g.id,maxResults:'50'})).filter(v=>v.snippet.videoOwnerChannelTitle).map(v=>({id:v.snippet.resourceId.videoId,title:decode(v.snippet.title),by:decode(v.snippet.videoOwnerChannelTitle)}));
+    previous=results;results=tracks;$('back').hidden=false;say(tracks.length?g.title:'Aucun titre trouvé.');render();
+  }catch(err){say('Erreur : '+decode(String(err.message)))}
 }
 async function mixTracks(){
   const favs=Object.values(data.lists).flat(),known=uniq([...favs,...data.history]);
@@ -128,6 +144,10 @@ function fill(el,list,mode){
   const playing=queue[pos];
   el.replaceChildren(...list.map((t,i)=>{
     const li=document.createElement('li'),img=new Image(),s=document.createElement('span'),sm=document.createElement('small');
+    if(t.kind){
+      img.src=t.thumb||'';img.alt='';s.textContent=t.title;sm.textContent=t.by;s.append(sm);s.onclick=img.onclick=()=>openGroup(t);
+      li.append(img,s);return li;
+    }
     if(playing&&playing.id===t.id)li.className='on';
     img.src='https://i.ytimg.com/vi/'+encodeURIComponent(t.id)+'/mqdefault.jpg';img.alt='';
     s.textContent=t.title;sm.textContent=t.by||'';s.append(sm);s.onclick=img.onclick=()=>play(list.slice(),i);
@@ -154,6 +174,11 @@ function show(id){
   scrollTo(0,0);
 }
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.p);
+for(const b of $('types').children)b.onclick=()=>{
+  kind=b.dataset.t;for(const o of $('types').children)o.setAttribute('aria-pressed',o===b);
+  if($('q').value.trim())$('search').requestSubmit();
+};
+$('back').onclick=()=>{results=previous;$('back').hidden=true;say('');render()};
 $('view').onchange=e=>{view=e.target.value;render()};
 $('prev').onclick=()=>step(-1);
 $('next').onclick=()=>step(1);
@@ -179,7 +204,7 @@ $('search').onsubmit=async e=>{
   if(m){results=[{id:m[1],title:'Vidéo YouTube',by:'',link:true}];say('');return play(results,0)}
   if(!data.key)return say('Ajoutez votre clé dans Bibliothèque > Réglages, ou collez un lien.');
   say('Recherche…');
-  try{results=await find(q);say(results.length?'':'Aucun résultat.');render()}
+  try{results=kind==='video'?await find(q):await findGroups(kind,q);previous=[];$('back').hidden=true;say(results.length?'':'Aucun résultat.');render()}
   catch(err){say('Erreur de recherche : '+decode(String(err.message)))}
 };
 $('key').value=data.key;
