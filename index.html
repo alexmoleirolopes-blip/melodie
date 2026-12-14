@@ -102,11 +102,27 @@ async function findGroups(type,q){
   const items=await api('search',{type,maxResults:'20',q:type==='playlist'?q+' album':q});
   return items.map(v=>({kind:type,id:type==='channel'?v.id.channelId:v.id.playlistId,title:decode(v.snippet.title),by:type==='channel'?'Artiste':decode(v.snippet.channelTitle),thumb:thumb(v)}));
 }
+async function groupTracks(g){
+  if(g.kind==='channel')return find('',{channelId:g.id,order:'viewCount'});
+  const items=await api('playlistItems',{playlistId:g.id,maxResults:'50'});
+  return items.filter(v=>v.snippet.videoOwnerChannelTitle).map(v=>({id:v.snippet.resourceId.videoId,title:decode(v.snippet.title),by:decode(v.snippet.videoOwnerChannelTitle)}));
+}
+async function addAlbum(g,choice){
+  say('Ajout de l’album…');
+  try{
+    const tracks=await groupTracks(g);
+    if(!tracks.length)return say('Aucun titre trouvé dans cet album.');
+    let n=choice.slice(2);
+    if(choice==='new'){const base=g.title.slice(0,60);n=base;for(let i=2;n==='__proto__'||Object.hasOwn(data.lists,n);i++)n=base+' '+i;data.lists[n]=[]}
+    const before=data.lists[n].length;
+    data.lists[n]=uniq([...data.lists[n],...tracks]);persist();
+    say((data.lists[n].length-before)+' titres ajoutés à '+n);render();
+  }catch(err){say('Erreur : '+decode(String(err.message)))}
+}
 async function openGroup(g){
   say('Chargement…');
   try{
-    const tracks=g.kind==='channel'?await find('',{channelId:g.id,order:'viewCount'}):
-      (await api('playlistItems',{playlistId:g.id,maxResults:'50'})).filter(v=>v.snippet.videoOwnerChannelTitle).map(v=>({id:v.snippet.resourceId.videoId,title:decode(v.snippet.title),by:decode(v.snippet.videoOwnerChannelTitle)}));
+    const tracks=await groupTracks(g);
     previous=results;results=tracks;$('back').hidden=false;say(tracks.length?g.title:'Aucun titre trouvé.');render();
   }catch(err){say('Erreur : '+decode(String(err.message)))}
 }
@@ -146,7 +162,14 @@ function fill(el,list,mode){
     const li=document.createElement('li'),img=new Image(),s=document.createElement('span'),sm=document.createElement('small');
     if(t.kind){
       img.src=t.thumb||'';img.alt='';s.textContent=t.title;sm.textContent=t.by;s.append(sm);s.onclick=img.onclick=()=>openGroup(t);
-      li.append(img,s);return li;
+      li.append(img,s);
+      if(t.kind==='playlist'){
+        const sel=document.createElement('select');sel.setAttribute('aria-label','Ajouter l’album à une playlist');sel.style.width='3.2em';
+        sel.append(new Option('＋',''),new Option('Nouvelle playlist','new'),...Object.keys(data.lists).map(n=>new Option(n,'p:'+n)));
+        sel.onchange=()=>{const v=sel.value;sel.value='';if(v)addAlbum(t,v)};
+        li.append(sel);
+      }
+      return li;
     }
     if(playing&&playing.id===t.id)li.className='on';
     img.src='https://i.ytimg.com/vi/'+encodeURIComponent(t.id)+'/mqdefault.jpg';img.alt='';
