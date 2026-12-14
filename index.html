@@ -6,115 +6,181 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Mélodie</title>
 <style>
-:root{--bg:#14121a;--card:#211d2b;--tx:#f3effa;--mu:#a79fbb;--ac:#ffb454}
+:root{--bg:#121016;--card:#1e1a27;--tx:#f5f2fb;--mu:#a9a2bb;--ac:#ffb454}
 *{box-sizing:border-box}
 body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
-main{max-width:600px;margin:auto;padding:12px}
-h1{margin:4px 0 12px;color:var(--ac)}
-#player{width:100%;height:200px;background:#000}
-input,button,select{font:inherit;border:0;border-radius:10px;padding:10px 12px;background:var(--card);color:var(--tx)}
+main{max-width:600px;margin:auto;padding:0 12px 80px}
+#top{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+#player{display:block;width:100%;height:200px;background:#000;border:0;border-radius:12px}
+#now{margin:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+input,button,select{font:inherit;border:0;border-radius:999px;padding:10px 14px;background:var(--card);color:var(--tx)}
 button{cursor:pointer}
 .row{display:flex;gap:6px;margin:8px 0}
 .row input,.row select{flex:1;min-width:0}
-.ac{background:var(--ac);color:#1b1300;font-weight:600}
-li{display:flex;gap:6px;align-items:center;background:var(--card);border-radius:10px;margin:6px 0;padding:6px}
-li span{flex:1;min-width:0;cursor:pointer;overflow-wrap:anywhere}
+.ctl button{flex:1}
+.ac,button[aria-pressed=true]{background:var(--ac);color:#1b1300;font-weight:600}
+h1{color:var(--ac);margin:8px 0}h2{font-size:1.1rem;margin:16px 0 6px}
+#mix{width:100%;border-radius:18px;padding:26px;font-size:1.4rem;font-weight:700;color:#fff;background:linear-gradient(120deg,#7b2ff7,#f0506e,#ffb454)}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:12px;margin:6px 0;padding:6px}
+li img{width:64px;height:48px;object-fit:cover;border-radius:8px}
+li span{flex:1;min-width:0;cursor:pointer;overflow-wrap:anywhere;font-size:.95rem}
 li small{display:block;color:var(--mu)}
+li button,li select{padding:6px 9px;background:transparent}
 li.on{outline:2px solid var(--ac)}
-ul{list-style:none;padding:0}
-#msg{color:var(--mu);min-height:1.4em}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);z-index:3}
+nav button{flex:1;min-width:0;border-radius:0;padding:16px 2px;font-size:.85rem}
+#msg{color:var(--mu);min-height:1.4em;margin-top:6px}
 </style>
 </head>
 <body>
 <main>
-<h1>Mélodie</h1>
-<div id="player"></div>
-<div class="row"><button id="prev">⏮ Précédent</button><button id="next" class="ac">Suivant ⏭</button></div>
-<form id="search" class="row"><input id="q" placeholder="Titre, artiste ou lien YouTube"><button class="ac">Chercher</button></form>
+<div id="top"><div id="player"></div><div id="now">Aucun titre en cours</div>
+<div class="row ctl"><button id="shuf" aria-label="Lecture aléatoire" aria-pressed="false">🔀</button><button id="prev" aria-label="Précédent">⏮</button><button id="next" class="ac" aria-label="Suivant">⏭</button><button id="rep" aria-label="Répéter le titre" aria-pressed="false">🔁</button><button id="fav" aria-label="Ajouter aux favoris">♡</button></div></div>
 <div id="msg" role="status"></div>
-<div class="row"><select id="view" aria-label="Liste affichée"></select><button id="newpl">+ Playlist</button></div>
+<section id="pHome"><h1>Mélodie</h1><button id="mix">▶ Mon Mix</button><h2>Écoutés récemment</h2><ul id="recent"></ul></section>
+<section id="pSearch" hidden><form id="search" class="row"><input id="q" placeholder="Titre, artiste ou lien YouTube"><button class="ac">Chercher</button></form><ul id="found"></ul></section>
+<section id="pLib" hidden><div class="row"><select id="view" aria-label="Playlist affichée"></select><button id="newpl">+ Playlist</button></div>
 <div class="row" id="plform" hidden><input id="plname" placeholder="Nom de la playlist"><button id="plok" class="ac">Créer</button></div>
-<ul id="list"></ul>
+<ul id="lib"></ul>
 <details><summary>Réglages</summary>
 <div class="row"><input id="key" type="password" placeholder="Clé API YouTube Data v3"><button id="save">Enregistrer</button></div>
-<p><small>La clé reste dans ce navigateur. Recherche fournie par YouTube (<a href="https://www.youtube.com/t/terms" style="color:var(--ac)">conditions</a>, <a href="https://policies.google.com/privacy" style="color:var(--ac)">confidentialité Google</a>).</small></p>
-</details>
+<p><small>La clé reste dans ce navigateur. Recherche fournie par YouTube (<a href="https://www.youtube.com/t/terms" style="color:var(--ac)">conditions</a>, <a href="https://policies.google.com/privacy" style="color:var(--ac)">confidentialité Google</a>).</small></p></details></section>
 </main>
+<nav><button data-p="pHome" class="ac">🏠 Accueil</button><button data-p="pSearch">🔎 Recherche</button><button data-p="pLib">🎵 Bibliothèque</button></nav>
 <script>
 const $=id=>document.getElementById(id);
 let data={key:'',lists:{Favoris:[]}};
 try{data=JSON.parse(localStorage.getItem('melodie'))||data}catch(e){}
+data.history=data.history||[];data.cache=data.cache||{};data.lists.Favoris=data.lists.Favoris||[];
 const persist=()=>{try{localStorage.setItem('melodie',JSON.stringify(data))}catch(e){say('Impossible d’enregistrer dans ce navigateur.')}};
-let results=[],view='Résultats',queue=[],pos=-1,player,ready=false,pending=null;
+let results=[],view='Favoris',queue=[],pos=-1,player,ready=false,pending=null,shuffle=false,repeat=false,mixing=false,filling=false,gen=0;
 const say=t=>$('msg').textContent=t;
 const decode=s=>new DOMParser().parseFromString(s,'text/html').documentElement.textContent;
-const current=()=>view==='Résultats'?results:data.lists[view];
+const mixed=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const uniq=a=>[...new Map(a.map(t=>[t.id,t])).values()];
 
 function onYouTubeIframeAPIReady(){
-  player=new YT.Player('player',{width:'100%',playerVars:{playsinline:1},events:{
+  player=new YT.Player('player',{width:'100%',height:'200',playerVars:{playsinline:1},events:{
     onReady:()=>{ready=true;if(pending)player.loadVideoById(pending)},
     onStateChange:e=>{
-      if(e.data===YT.PlayerState.ENDED)step(1);
+      if(e.data===YT.PlayerState.ENDED){if(repeat)player.loadVideoById(queue[pos].id);else step(1)}
       if(e.data===YT.PlayerState.PLAYING){
-        const t=queue[pos],d=player.getVideoData();
-        if(t&&t.link&&d.title){t.title=d.title;t.by=d.author;delete t.link;persist();render()}
+        const t=queue[pos];if(!t)return;
+        const d=player.getVideoData();
+        if(t.link&&d.title){t.title=d.title;t.by=d.author;delete t.link}
+        if(!data.history[0]||data.history[0].id!==t.id){data.history=uniq([...data.history.filter(x=>x.id!==t.id).reverse(),t]).reverse().slice(0,30);persist();render()}
       }
     },
-    onError:()=>say('Cette vidéo ne peut pas être lue ici. Essayez-en une autre.')
+    onError:()=>{say('Vidéo illisible ici.');if(mixing)step(1)}
   }});
 }
-function play(list,i){
-  queue=list;pos=i;
-  const id=list[i].id;
+function play(list,i,isMix){
+  gen++;mixing=!!isMix;queue=list;pos=i;load();
+}
+function load(){
+  const id=queue[pos].id;
   if(ready)player.loadVideoById(id);else pending=id;
   render();
+  if(mixing&&queue.length-pos<4)refill();
 }
-function step(d){if(queue[pos+d])play(queue,pos+d)}
-
+function step(d){
+  if(d>0&&shuffle&&!mixing&&queue.length>1){let n;do n=Math.floor(Math.random()*queue.length);while(n===pos);pos=n;return load()}
+  if(queue[pos+d]){pos+=d;load()}
+}
+async function find(q){
+  const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'20',q,key:data.key});
+  const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+p),j=await r.json();
+  if(!r.ok)throw new Error(j.error&&j.error.message||r.status);
+  return j.items.map(v=>({id:v.id.videoId,title:decode(v.snippet.title),by:decode(v.snippet.channelTitle)}));
+}
+async function mixTracks(){
+  const favs=Object.values(data.lists).flat(),known=uniq([...favs,...data.history]);
+  const artists=mixed([...new Set(known.map(t=>(t.by||'').replace(/ - Topic$|VEVO$/i,'').trim()).filter(a=>a&&!a.startsWith('http')))]).slice(0,2);
+  let fresh=[];
+  if(data.key)for(const a of artists){
+    let c=data.cache[a];
+    if(!c||Date.now()-c.at>864e5){c={at:Date.now(),items:await find(a)};data.cache[a]=c;persist()}
+    fresh.push(...mixed(c.items).slice(0,8));
+  }
+  const recent=new Set(data.history.slice(0,10).map(t=>t.id));
+  let out=uniq(mixed([...fresh,...mixed(known).slice(0,6)])).filter(t=>!recent.has(t.id));
+  return out.length?out:mixed(known);
+}
+async function refill(){
+  if(filling)return;filling=true;const g=gen;
+  try{
+    const have=new Set(queue.map(t=>t.id)),more=(await mixTracks()).filter(t=>!have.has(t.id));
+    if(g===gen)queue.push(...more);
+  }catch(err){say('Mix : '+err.message)}
+  filling=false;
+}
+$('mix').onclick=async()=>{
+  say('Préparation du mix…');
+  try{
+    const l=await mixTracks();
+    if(!l.length){say('Écoutez ou aimez quelques titres pour lancer votre mix.');return show('pSearch')}
+    say('');play(l,0,true);
+  }catch(err){say('Mix : '+err.message)}
+};
 function button(label,title,fn){const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-label',title);b.onclick=fn;return b}
-function render(){
-  const names=['Résultats',...Object.keys(data.lists)];
-  $('view').replaceChildren(...names.map(n=>new Option(n,n,false,n===view)));
-  const list=current(),playing=queue[pos];
-  $('list').replaceChildren(...list.map((t,i)=>{
-    const li=document.createElement('li'),s=document.createElement('span'),sm=document.createElement('small');
+function fill(el,list,mode){
+  const playing=queue[pos];
+  el.replaceChildren(...list.map((t,i)=>{
+    const li=document.createElement('li'),img=new Image(),s=document.createElement('span'),sm=document.createElement('small');
     if(playing&&playing.id===t.id)li.className='on';
-    s.textContent=t.title;sm.textContent=t.by||'';s.append(sm);s.onclick=()=>play(list.slice(),i);
-    li.append(s);
-    if(view==='Résultats'){
-      const sel=document.createElement('select');sel.setAttribute('aria-label','Ajouter à une playlist');sel.style.width='3.5em';
+    img.src='https://i.ytimg.com/vi/'+encodeURIComponent(t.id)+'/mqdefault.jpg';img.alt='';
+    s.textContent=t.title;sm.textContent=t.by||'';s.append(sm);s.onclick=img.onclick=()=>play(list.slice(),i);
+    li.append(img,s);
+    if(mode==='lib')li.append(button('✕','Retirer',()=>{data.lists[view].splice(i,1);persist();render()}));
+    else{
+      const sel=document.createElement('select');sel.setAttribute('aria-label','Ajouter à une playlist');sel.style.width='3.2em';
       sel.append(new Option('＋',''),...Object.keys(data.lists).map(n=>new Option(n,n)));
-      sel.onchange=()=>{const l=data.lists[sel.value];if(l&&!l.some(x=>x.id===t.id))l.push({...t});persist();say('Ajouté à '+sel.value);sel.value=''};
+      sel.onchange=()=>{const n=sel.value,l=data.lists[n];if(!l)return;if(!l.some(x=>x.id===t.id))l.push({...t});persist();say('Ajouté à '+n);render()};
       li.append(sel);
-    }else li.append(button('✕','Retirer',()=>{list.splice(i,1);persist();render()}));
+    }
     return li;
   }));
 }
+function render(){
+  $('view').replaceChildren(...Object.keys(data.lists).map(n=>new Option(n,n,false,n===view)));
+  fill($('recent'),data.history);fill($('found'),results);fill($('lib'),data.lists[view],'lib');
+  const t=queue[pos];
+  $('now').textContent=t?t.title:'Aucun titre en cours';
+  $('fav').textContent=t&&data.lists.Favoris.some(x=>x.id===t.id)?'♥':'♡';
+}
+function show(id){
+  for(const b of document.querySelectorAll('nav button')){const on=b.dataset.p===id;b.className=on?'ac':'';$(b.dataset.p).hidden=!on}
+  scrollTo(0,0);
+}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.p);
 $('view').onchange=e=>{view=e.target.value;render()};
 $('prev').onclick=()=>step(-1);
 $('next').onclick=()=>step(1);
+$('shuf').onclick=()=>{shuffle=!shuffle;$('shuf').setAttribute('aria-pressed',shuffle)};
+$('rep').onclick=()=>{repeat=!repeat;$('rep').setAttribute('aria-pressed',repeat)};
+$('fav').onclick=()=>{
+  const t=queue[pos];if(!t)return;
+  const l=data.lists.Favoris,i=l.findIndex(x=>x.id===t.id);
+  if(i<0)l.push({...t});else l.splice(i,1);
+  persist();render();
+};
 $('newpl').onclick=()=>{$('plform').hidden=!$('plform').hidden};
 $('plok').onclick=()=>{
   const n=$('plname').value.trim();
-  if(!n||n==='Résultats'||Object.hasOwn(data.lists,n)||n==='__proto__')return say('Choisissez un autre nom.');
+  if(!n||n==='__proto__'||Object.hasOwn(data.lists,n))return say('Choisissez un autre nom.');
   data.lists[n]=[];view=n;$('plname').value='';$('plform').hidden=true;persist();render();
 };
 $('save').onclick=()=>{data.key=$('key').value.trim();persist();say('Clé enregistrée.')};
 $('search').onsubmit=async e=>{
   e.preventDefault();
   const q=$('q').value.trim();if(!q)return;
-  view='Résultats';
   const m=q.match(/(?:youtu\.be\/|[?&]v=|shorts\/)([\w-]{11})/);
-  if(m){results=[{id:m[1],title:'Vidéo YouTube',by:q,link:true}];say('');return play(results,0)}
-  if(!data.key)return say('Ajoutez votre clé dans Réglages, ou collez un lien YouTube.');
+  if(m){results=[{id:m[1],title:'Vidéo YouTube',by:'',link:true}];say('');return play(results,0)}
+  if(!data.key)return say('Ajoutez votre clé dans Bibliothèque > Réglages, ou collez un lien.');
   say('Recherche…');
-  try{
-    const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'20',q,key:data.key});
-    const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+p),j=await r.json();
-    if(!r.ok)throw new Error(j.error&&j.error.message||r.status);
-    results=j.items.map(v=>({id:v.id.videoId,title:decode(v.snippet.title),by:decode(v.snippet.channelTitle)}));
-    say(results.length?'':'Aucun résultat.');render();
-  }catch(err){say('Erreur de recherche : '+decode(String(err.message)))}
+  try{results=await find(q);say(results.length?'':'Aucun résultat.');render()}
+  catch(err){say('Erreur de recherche : '+decode(String(err.message)))}
 };
 $('key').value=data.key;
 render();
